@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isTeacher() {
+      return isVerifiedUser() && request.auth.token.email in [
+        'teacher@example.com'
+      ];
+    }
+
+    // Teacher-managed collections: authenticated read only, STRICTLY teacher-only write
+    match /tasks/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+    match /docsData/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+    match /folders/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+    match /calendar/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+    match /notifications/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+    match /settings/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+    match /feedbacks/{docId} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher();
+    }
+
+    // Student exam history:
+    // - Teacher: full read/write/delete
+    // - Verified student: read own docs, create own submission (cannot spoof userId/teacherComment),
+    //   update ONLY mistakeNotes on own doc (cannot tamper score/isPassed/teacherComment), NEVER delete
+    match /history/{docId} {
+      allow read: if isTeacher() || (isVerifiedUser() && resource.data.userId == request.auth.uid);
+      allow create: if isTeacher() || (
+        isVerifiedUser()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userId != 'guest'
+        && (!('teacherComment' in request.resource.data) || request.resource.data.teacherComment == '')
+      );
+      allow update: if isTeacher() || (
+        isVerifiedUser()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mistakeNotes'])
+      );
+      allow delete: if isTeacher();
+    }
+
+    // Student personal profile (streak, fcmToken):
+    // - Teacher: full read/write/delete
+    // - Verified student: read/create/update ONLY their own UID document, NEVER read others or delete
+    match /studentData/{userId} {
+      allow read, create, update: if isTeacher() || (isVerifiedUser() && request.auth.uid == userId);
+      allow delete: if isTeacher();
+    }
+
+    // Default DENY everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

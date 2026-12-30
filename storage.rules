@@ -1,0 +1,23 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isTeacher() {
+      return isVerifiedUser() && request.auth.token.email in [
+        'teacher@example.com'
+      ];
+    }
+
+    match /exams/{allPaths=**} {
+      allow read: if isVerifiedUser();
+      allow write: if isTeacher() && request.resource.size < 25 * 1024 * 1024;
+      allow delete: if isTeacher();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
