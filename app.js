@@ -2063,20 +2063,10 @@ const vueRoot = createApp({
         const closeTaskModal = () => { showCreateTaskModal.value = false; };
         const setKeyTrueFalse = (qId, item, val) => { if(!newAnswerKey.value.p2[qId]) newAnswerKey.value.p2[qId] = {}; newAnswerKey.value.p2[qId][item] = val; };
 
-        const sendPushNotification = async (title, body) => {
-            try {
-                const studentDocs = await getDocs(collection(db, "studentData"));
-                let tokens = [];
-                studentDocs.forEach(doc => { if (doc.data().fcmToken) tokens.push(doc.data().fcmToken); });
-                if (tokens.length > 0) {
-                    const webhookUrl = "https://your-notification-webhook.example.com";
-                    await fetch(webhookUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ title, body, tokens })
-                    });
-                }
-            } catch (error) { console.log("Lỗi gửi tín hiệu thông báo:", error); }
+        const sendPushNotification = async (_title, _body) => {
+            // Đã tắt webhook push công khai để tránh lộ endpoint & spam thông báo.
+            // Thông báo nội bộ trong ứng dụng vẫn hoạt động bình thường qua Firestore collection `notifications`.
+            return;
         };
 
         const addTask = async () => {

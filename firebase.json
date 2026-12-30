@@ -15,7 +15,9 @@
       "**/*.pem",
       "crawl-diem.js",
       "package.json",
-      "package-lock.json"
+      "package-lock.json",
+      "scratch/**",
+      "README.md"
     ]
   }
 }
