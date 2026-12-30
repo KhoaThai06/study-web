@@ -69,8 +69,10 @@ export function initSpatial3DEngine() {
     };
 
     const applyHeroStageParallax = (clientX, clientY) => {
+        if (window.vueApp && window.vueApp.currentView !== 'landing') return;
+        if (document.body.classList.contains('in-exam-view')) return;
         const stages = document.querySelectorAll('.hero-3d-stage');
-        if (!stages.length || document.body.classList.contains('in-exam-view')) return;
+        if (!stages.length) return;
 
         const nx = (clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
         const ny = (clientY / Math.max(1, window.innerHeight) - 0.5) * 2;

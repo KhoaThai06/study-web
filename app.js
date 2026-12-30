@@ -4,16 +4,39 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signO
 import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
 import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js";
 import { Mascot2DEngine } from "./mascot-2d-engine.js";
-import { 
-    SEED_TASKS, 
-    SEED_DOCS, 
-    SEED_FOLDERS, 
-    SEED_HISTORY, 
-    SEED_CALENDAR, 
-    SEED_FEEDBACKS, 
-    SEED_NOTIFICATIONS, 
-    SEED_STUDENT_DATA 
-} from "./study-data-seed.js";
+
+const DEFAULT_STUDENT_UID = 'demo_student_uid';
+let _seedDataPromise = null;
+const getSeedData = () => _seedDataPromise || (_seedDataPromise = import('./study-data-seed.js'));
+
+const _scriptLoadCache = new Map();
+const loadExternalScript = (src, checkGlobal) => {
+    if (checkGlobal && checkGlobal()) return Promise.resolve();
+    if (_scriptLoadCache.has(src)) return _scriptLoadCache.get(src);
+    const p = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = (err) => {
+            _scriptLoadCache.delete(src);
+            reject(err);
+        };
+        document.head.appendChild(s);
+    });
+    _scriptLoadCache.set(src, p);
+    return p;
+};
+
+const ensurePdfJs = () => loadExternalScript(
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+    () => !!(window['pdfjs-dist/build/pdf'] || window.pdfjsLib)
+);
+
+const ensureSplitJs = () => loadExternalScript(
+    'https://cdnjs.cloudflare.com/ajax/libs/split.js/1.6.5/split.min.js',
+    () => typeof window.Split === 'function'
+);
 if (typeof window !== 'undefined') {
     window.Mascot2DEngine = Mascot2DEngine;
     window.Mascot3DEngine = Mascot2DEngine;
@@ -43,7 +66,7 @@ const vueRoot = createApp({
         const role = ref('student');
         const currentView = ref('landing');
         const currentUser = ref(null);
-        const authLoading = ref(true);
+        const authLoading = ref(false);
         const isTeacherEmail = computed(() => !!currentUser.value && TEACHER_EMAILS.includes((currentUser.value.email || '').toLowerCase().trim()));
         
         // ==========================================
@@ -63,7 +86,7 @@ const vueRoot = createApp({
             if (isInspectingOtherStudent.value && inspectedStudentId.value) {
                 return inspectedStudentId.value;
             }
-            return currentUser.value?.uid || (SEED_STUDENT_DATA?.fbId || 'demo_student_uid');
+            return currentUser.value?.uid || DEFAULT_STUDENT_UID;
         });
 
         const activeStudentName = computed(() => {
@@ -81,7 +104,7 @@ const vueRoot = createApp({
 
         const studentHistoryList = computed(() => {
             const sUid = activeStudentId.value;
-            const defaultId = SEED_STUDENT_DATA?.fbId || 'demo_student_uid';
+            const defaultId = DEFAULT_STUDENT_UID;
             return (history.value || []).filter(h => {
                 if (!sUid) return true;
                 if (h.userId === sUid) return true;
@@ -813,19 +836,19 @@ const vueRoot = createApp({
         };
 
         const defaultFolders = [{ id: '1', name: 'Tất cả tài liệu', parentId: null }];
-        const folders = ref(Array.isArray(SEED_FOLDERS) && SEED_FOLDERS.length ? [...SEED_FOLDERS] : defaultFolders);
+        const folders = ref([...defaultFolders]);
         const activeFolderId = ref('1');
         const showFolderModal = ref(false);
         const editingFolder = ref(null);
         const folderForm = ref({ name: '', parentId: null });
         const docSearchQuery = ref('');
 
-        const docsData = ref(Array.isArray(SEED_DOCS) ? [...SEED_DOCS] : []); 
+        const docsData = ref([]); 
         const showAddDocModal = ref(false);
         const editingDoc = ref(null);
         const newDoc = ref({ title: '', type: 'pdf', link: '', folderId: '1', uploadType: 'file', fileData: null, fileName: '' });
 
-        const tasks = ref(Array.isArray(SEED_TASKS) ? [...SEED_TASKS] : []);
+        const tasks = ref([]);
         const taskSearchQuery = ref('');
         const taskFilterStatus = ref('all');
         const showCreateTaskModal = ref(false);
@@ -914,11 +937,23 @@ const vueRoot = createApp({
         };
 
         const showGamingHub = ref(false);
-        const openGamingHub = () => { showGamingHub.value = true; document.body.style.overflow = 'hidden'; };
+        const gamingHubMounted = ref(false);
+        const openGamingHub = () => {
+            gamingHubMounted.value = true;
+            showGamingHub.value = true;
+            document.body.style.overflow = 'hidden';
+            nextTick(() => { if (typeof window.ensureGamingHub === 'function') window.ensureGamingHub(); });
+        };
         const closeGamingHub = () => { showGamingHub.value = false; document.body.style.overflow = ''; };
 
         const showExamGenerator = ref(false);
-        const openExamGenerator = () => { showExamGenerator.value = true; document.body.style.overflow = 'hidden'; };
+        const examGeneratorMounted = ref(false);
+        const openExamGenerator = () => {
+            examGeneratorMounted.value = true;
+            showExamGenerator.value = true;
+            document.body.style.overflow = 'hidden';
+            nextTick(() => { if (typeof window.ensureExamGenerator === 'function') window.ensureExamGenerator(); });
+        };
         const closeExamGenerator = () => { showExamGenerator.value = false; document.body.style.overflow = ''; };
 
         const CANONICAL_CHAPTER_NAMES = {
@@ -1141,8 +1176,8 @@ const vueRoot = createApp({
             return text.replace(/\n/g, '<br>');
         });
 
-        const history = ref(Array.isArray(SEED_HISTORY) ? [...SEED_HISTORY] : []);
-        const studentData = ref(SEED_STUDENT_DATA ? { ...SEED_STUDENT_DATA } : { streak: 1, maxStreak: 1, lastActiveDate: null, lastStreakReason: null, recentStreakDates: [] });
+        const history = ref([]);
+        const studentData = ref({ streak: 1, maxStreak: 1, lastActiveDate: null, lastStreakReason: null, recentStreakDates: [], totalXP: 0 });
 
         // ========================================================
         // --- HỆ THỐNG GIỮ CHUỖI HỌC TẬP THÔNG MINH & TÍCH HỢP LUCKY (STREAK 3.0) ---
@@ -1518,9 +1553,9 @@ const vueRoot = createApp({
         const closeDocSession = () => {};
         const reopenCurrentDoc = () => {};
 
-        const feedbacks = ref(Array.isArray(SEED_FEEDBACKS) ? [...SEED_FEEDBACKS] : []);
+        const feedbacks = ref([]);
         const newFeedback = ref({ name: '', content: '' });
-        const notifications = ref(Array.isArray(SEED_NOTIFICATIONS) ? [...SEED_NOTIFICATIONS] : []);
+        const notifications = ref([]);
         const showNotifDropdown = ref(false);
         const unreadNotifsCount = computed(() => notifications.value.filter(n => !n.read).length);
         const markAllNotifsRead = () => {
@@ -1600,7 +1635,7 @@ const vueRoot = createApp({
             });
         });
 
-        const calendarEvents = ref(Array.isArray(SEED_CALENDAR) ? [...SEED_CALENDAR] : []);
+        const calendarEvents = ref([]);
         const showCalendarModal = ref(false);
         const newCalendarEvent = ref({ title: '', date: '', time: '', link: '' });
         const editingEvent = ref(null);
@@ -1691,7 +1726,7 @@ const vueRoot = createApp({
 
                 const studentDocRef = (currentUser.value && !isSpecialInspectorEmail.value) 
                     ? doc(db, "studentData", currentUser.value.uid)
-                    : doc(db, "studentData", (inspectedStudentId.value || SEED_STUDENT_DATA?.fbId || "demo_student_uid"));
+                    : doc(db, "studentData", (inspectedStudentId.value || DEFAULT_STUDENT_UID));
 
                 const [
                     fRes, dRes, tRes, fbRes, cRes, hRes, sRes, mRes, fcRes
@@ -1707,40 +1742,45 @@ const vueRoot = createApp({
                     withTimeout(getDoc(doc(db, "settings", "flashcards1v1")))
                 ]);
 
-                if (fRes.status === 'fulfilled' && fRes.value.docs && fRes.value.docs.length > 0) {
+                const hasValidDocs = (res) => res.status === 'fulfilled' && res.value.docs && res.value.docs.length > 0;
+                const needSeed = !hasValidDocs(fRes) || !hasValidDocs(dRes) || !hasValidDocs(tRes) ||
+                                 !hasValidDocs(fbRes) || !hasValidDocs(cRes) || !hasValidDocs(hRes);
+                const seed = needSeed ? await getSeedData().catch(() => ({})) : {};
+
+                if (hasValidDocs(fRes)) {
                     folders.value = fRes.value.docs.map(d => ({ fbId: d.id, ...d.data() }));
-                } else if (!folders.value.length) {
-                    folders.value = (Array.isArray(SEED_FOLDERS) && SEED_FOLDERS.length) ? [...SEED_FOLDERS] : defaultFolders;
+                } else if (folders.value.length <= 1) {
+                    folders.value = (Array.isArray(seed.SEED_FOLDERS) && seed.SEED_FOLDERS.length) ? [...seed.SEED_FOLDERS] : defaultFolders;
                 }
 
-                if (dRes.status === 'fulfilled' && dRes.value.docs && dRes.value.docs.length > 0) {
+                if (hasValidDocs(dRes)) {
                     docsData.value = dRes.value.docs.map(d => ({ fbId: d.id, ...d.data() }));
                 } else if (!docsData.value.length) {
-                    docsData.value = Array.isArray(SEED_DOCS) ? [...SEED_DOCS] : [];
+                    docsData.value = Array.isArray(seed.SEED_DOCS) ? [...seed.SEED_DOCS] : [];
                 }
 
-                if (tRes.status === 'fulfilled' && tRes.value.docs && tRes.value.docs.length > 0) {
+                if (hasValidDocs(tRes)) {
                     tasks.value = tRes.value.docs.map(d => ({ fbId: d.id, ...d.data() }));
                 } else if (!tasks.value.length) {
-                    tasks.value = Array.isArray(SEED_TASKS) ? [...SEED_TASKS] : [];
+                    tasks.value = Array.isArray(seed.SEED_TASKS) ? [...seed.SEED_TASKS] : [];
                 }
 
-                if (fbRes.status === 'fulfilled' && fbRes.value.docs && fbRes.value.docs.length > 0) {
+                if (hasValidDocs(fbRes)) {
                     feedbacks.value = fbRes.value.docs.map(d => ({ fbId: d.id, ...d.data() })).sort((a,b) => b.id - a.id);
                 } else if (!feedbacks.value.length) {
-                    feedbacks.value = Array.isArray(SEED_FEEDBACKS) ? [...SEED_FEEDBACKS] : [];
+                    feedbacks.value = Array.isArray(seed.SEED_FEEDBACKS) ? [...seed.SEED_FEEDBACKS] : [];
                 }
 
-                if (cRes.status === 'fulfilled' && cRes.value.docs && cRes.value.docs.length > 0) {
+                if (hasValidDocs(cRes)) {
                     calendarEvents.value = cRes.value.docs.map(d => ({ fbId: d.id, ...d.data() })).sort((a,b) => new Date(a.date) - new Date(b.date));
                 } else if (!calendarEvents.value.length) {
-                    calendarEvents.value = Array.isArray(SEED_CALENDAR) ? [...SEED_CALENDAR] : [];
+                    calendarEvents.value = Array.isArray(seed.SEED_CALENDAR) ? [...seed.SEED_CALENDAR] : [];
                 }
 
-                if (hRes.status === 'fulfilled' && hRes.value.docs && hRes.value.docs.length > 0) {
+                if (hasValidDocs(hRes)) {
                     history.value = hRes.value.docs.map(d => ({ fbId: d.id, ...d.data() })).sort((a, b) => a.id - b.id);
                 } else if (!history.value.length) {
-                    history.value = Array.isArray(SEED_HISTORY) ? [...SEED_HISTORY] : [];
+                    history.value = Array.isArray(seed.SEED_HISTORY) ? [...seed.SEED_HISTORY] : [];
                 }
                 syncMistakeMetaFromHistory();
 
@@ -1805,6 +1845,9 @@ const vueRoot = createApp({
             if (!currentUser.value && view !== 'landing') loginWithGoogle(); 
             else { 
                 currentView.value = view; 
+                if (view === 'landing') {
+                    nextTick(() => { if (window.ExamCountdown) window.ExamCountdown.render(); });
+                }
                 if (window.SoundFX) window.SoundFX.playWhoosh(); 
             } 
         };
@@ -2405,6 +2448,7 @@ const vueRoot = createApp({
             
             return new Promise(async (resolve, reject) => {
                 try {
+                    await ensurePdfJs();
                     const pdfjsLib = window['pdfjs-dist/build/pdf'] || window.pdfjsLib;
                     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
                     let docInitParams = {};
@@ -2458,9 +2502,10 @@ const vueRoot = createApp({
                 }
             } catch(e){}
 
-            nextTick(() => {
+            nextTick(async () => {
                 if (window.innerWidth >= 768) {
                     try { 
+                        await ensureSplitJs();
                         if (window.examSplitInstance) {
                             window.examSplitInstance.destroy();
                             window.examSplitInstance = null;
@@ -2892,9 +2937,10 @@ const vueRoot = createApp({
             isReviewMode.value = true; 
             currentView.value = 'exam';
 
-            nextTick(() => { 
+            nextTick(async () => { 
                 if (window.innerWidth >= 768) {
                     try { 
+                        await ensureSplitJs();
                         if (window.examSplitInstance) {
                             window.examSplitInstance.destroy();
                             window.examSplitInstance = null;
@@ -3189,7 +3235,7 @@ const vueRoot = createApp({
         // Danh sách học sinh phục vụ chế độ quan sát dành riêng cho teacher@example.com
         const availableStudentsForInspection = computed(() => {
             const list = [...teacherStudentsList.value];
-            const defaultStudentId = SEED_STUDENT_DATA?.fbId || 'demo_student_uid';
+            const defaultStudentId = DEFAULT_STUDENT_UID;
             if (!list.some(s => s.userId === defaultStudentId)) {
                 list.unshift({
                     userId: defaultStudentId,
@@ -3213,10 +3259,17 @@ const vueRoot = createApp({
             } catch (e) {
                 console.warn("Could not fetch remote studentData for", uid, e);
             }
-            const defaultStudentId = SEED_STUDENT_DATA?.fbId || 'demo_student_uid';
-            if (uid === defaultStudentId && SEED_STUDENT_DATA) {
-                studentData.value = { ...SEED_STUDENT_DATA };
-            } else {
+            const defaultStudentId = DEFAULT_STUDENT_UID;
+            if (uid === defaultStudentId) {
+                try {
+                    const seed = await getSeedData();
+                    if (seed.SEED_STUDENT_DATA) {
+                        studentData.value = { ...seed.SEED_STUDENT_DATA };
+                        return;
+                    }
+                } catch (e) {}
+            }
+            {
                 const stSubs = (history.value || []).filter(h => h.userId === uid);
                 const subDates = Array.from(new Set(stSubs.map(h => h.date).filter(Boolean)));
                 studentData.value = {
@@ -3476,21 +3529,26 @@ const vueRoot = createApp({
             syncMistakeMetaFromHistory();
             loadRecInteractions();
             loadFlashcardsFromStorage();
+
+            // Khởi động giao diện ngay lập tức, KHÔNG khóa màn hình chờ Firebase Auth / Firestore
+            authLoading.value = false;
+            window.__isAppReady = true;
+            window.dispatchEvent(new CustomEvent('study-web:app-ready', {
+                detail: { user: currentUser.value, isTeacher: isTeacherEmail.value }
+            }));
+
             let authResolved = false;
             const authFallbackTimer = setTimeout(async () => {
-                if (!authResolved && authLoading.value) {
+                if (!authResolved) {
                     try { await loadData(); } catch (e) {}
-                    authLoading.value = false;
-                    window.__isAppReady = true;
-                    window.dispatchEvent(new CustomEvent('study-web:app-ready', {
+                    window.dispatchEvent(new CustomEvent('study-web:data-synced', {
                         detail: { user: currentUser.value, isTeacher: isTeacherEmail.value }
                     }));
                 }
-            }, 5000);
+            }, 3500);
             onAuthStateChanged(auth, async (user) => {
                 authResolved = true;
                 clearTimeout(authFallbackTimer);
-                authLoading.value = true;
                 if(user) { 
                     currentUser.value = user; 
                     role.value = isTeacherEmail.value ? 'teacher' : 'student'; 
@@ -3506,9 +3564,7 @@ const vueRoot = createApp({
                     loadRecInteractions();
                     loadFlashcardsFromStorage();
                 }
-                authLoading.value = false;
-                window.__isAppReady = true;
-                window.dispatchEvent(new CustomEvent('study-web:app-ready', { 
+                window.dispatchEvent(new CustomEvent('study-web:data-synced', { 
                     detail: { user, isTeacher: isTeacherEmail.value } 
                 }));
             });
@@ -4879,7 +4935,7 @@ const vueRoot = createApp({
             embedDriveLink, isPdfLoading, pdfError, 
             currentYear, currentMonth, currentDay, daysInMonth, firstDayOfWeek, selectedDays, toggleAttendance, deadlineMap,
             showChatbotWindow, toggleChatbot,
-            showGamingHub, openGamingHub, closeGamingHub, showExamGenerator, openExamGenerator, closeExamGenerator,
+            showGamingHub, gamingHubMounted, openGamingHub, closeGamingHub, showExamGenerator, examGeneratorMounted, openExamGenerator, closeExamGenerator,
             teacherWorkspaceTab, selectedStudentId, reportSubjectFilter, reportTimeFilter, reportStatusFilter,
             showQuickCommentModal, quickCommentTarget, quickCommentText, openQuickComment, saveQuickComment,
             teacherStudentsList, teacherTriageData, selectedStudentReport, selectStudentForReport, exportStudentReport,

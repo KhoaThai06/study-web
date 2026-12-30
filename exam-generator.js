@@ -3437,11 +3437,34 @@ QUY TẮC SƯ PHẠM VÀ HỌC THUẬT BẮT BUỘC (ZERO DEFECT & ABSOLUTE ACCU
         return html;
     };
 
-    // --- 6. XUẤT BẢN FILE PDF (DUAL PDF EXPORTER) ---
+    // --- 6. XUẤT BẢN FILE PDF (DUAL PDF EXPORTER - Nạp động html2pdf khi cần) ---
+    let _html2pdfPromise = null;
+    const ensureHtml2Pdf = () => {
+        if (typeof window.html2pdf !== 'undefined') return Promise.resolve();
+        if (_html2pdfPromise) return _html2pdfPromise;
+        _html2pdfPromise = new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = './html2pdf.bundle.min.js';
+            s.async = true;
+            s.onload = () => resolve();
+            s.onerror = (err) => {
+                _html2pdfPromise = null;
+                reject(err);
+            };
+            document.head.appendChild(s);
+        });
+        return _html2pdfPromise;
+    };
+
     const exportHtmlToPdf = async (htmlContent, filename, btnEl, successMsg) => {
         if (typeof html2pdf === 'undefined') {
-            if (window.showToast) window.showToast('Thư viện html2pdf đang tải, vui lòng thử lại sau giây lát!', 'warning');
-            return;
+            if (window.showToast) window.showToast('Đang nạp thư viện xuất PDF (html2pdf)...', 'info');
+            try {
+                await ensureHtml2Pdf();
+            } catch (e) {
+                if (window.showToast) window.showToast('Không thể tải thư viện html2pdf!', 'error');
+                return;
+            }
         }
 
         let origBtnHtml = '';
@@ -5181,5 +5204,5 @@ THỐNG KÊ CHI TIẾT:
     } else {
         setupEventListeners();
     }
-    setTimeout(setupEventListeners, 300);
+    requestAnimationFrame(setupEventListeners);
 }

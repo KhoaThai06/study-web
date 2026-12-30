@@ -2168,11 +2168,13 @@ export function initMascotReceptionist() {
         scheduleNextRoam();
     }, 8000);
 
-    // Ẩn mascot dock khi đang làm bài thi
+    // Ẩn mascot dock khi đang làm bài thi (không đọc offsetParent để tránh reflow định kỳ)
     setInterval(() => {
-        const splitEl = document.getElementById('split-container');
-        const isInExam = window.__isExamActive || (splitEl && splitEl.offsetParent !== null);
-        dockBtn.style.display = isInExam ? 'none' : 'flex';
+        const isInExam = Boolean(window.__isExamActive || document.body.classList.contains('in-exam-view') || window.vueApp?.currentView === 'exam');
+        const targetDisplay = isInExam ? 'none' : 'flex';
+        if (dockBtn.style.display !== targetDisplay) {
+            dockBtn.style.display = targetDisplay;
+        }
     }, 500);
 
     // Hiện bong bóng thoại định kỳ để tạo sự sống động
@@ -2211,6 +2213,11 @@ export function initMascotReceptionist() {
             }, 1500);
         }
     };
+
+    // Đồng bộ lại nội dung modal khi dữ liệu Firestore tải xong dưới nền
+    window.addEventListener('study-web:data-synced', () => {
+        refreshModalContent();
+    });
 
     // Lắng nghe sự kiện ready từ app.js hoặc polling kiểm tra nếu event đã trôi qua
     if (window.__isAppReady && window.vueApp && !window.vueApp.authLoading) {

@@ -44,7 +44,7 @@ export class MathCheatSheet {
             { category: 'complex', name: 'Tập hợp điểm biểu diễn', formula: '|z - (a + bi)| = R \\implies (x - a)^2 + (y - b)^2 = R^2', note: 'Đường tròn tâm I(a, b) bán kính R' }
         ];
 
-        this.renderDrawer();
+        // Lazy render: chỉ tạo DOM & render KaTeX khi người dùng thực sự mở khay công thức
     }
 
     renderDrawer() {

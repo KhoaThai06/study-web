@@ -922,7 +922,7 @@ export class HolidayThemeManager {
             menuHtml += `
                 <button data-holiday="${h.id}" class="holiday-option-btn w-full text-left px-4 py-2 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-dark-700 transition-colors flex items-center justify-between group rounded-lg">
                     <div class="flex items-center gap-2.5 min-w-0">
-                        <img src="${h.mascotImage}" alt="${h.name}" class="w-7 h-7 rounded-lg object-contain bg-slate-100 dark:bg-dark-700 p-0.5 shrink-0">
+                        <img data-src="${h.mascotImage}" alt="${h.name}" loading="lazy" decoding="async" class="w-7 h-7 rounded-lg object-contain bg-slate-100 dark:bg-dark-700 p-0.5 shrink-0">
                         <div class="min-w-0">
                             <div class="text-slate-700 dark:text-slate-200 font-bold truncate">${h.name}</div>
                             <div class="text-[10px] text-slate-400 truncate">${h.dateDesc}</div>
@@ -977,9 +977,13 @@ export class HolidayThemeManager {
         wrapper.appendChild(dropdown);
         anchorEl.parentNode.insertBefore(wrapper, anchorEl.nextSibling);
 
-        // Xử lý sự kiện click dropdown
+        // Xử lý sự kiện click dropdown (lazy-load ảnh thumbnail lần đầu mở menu)
         button.addEventListener('click', (e) => {
             e.stopPropagation();
+            dropdown.querySelectorAll('img[data-src]').forEach(img => {
+                img.src = img.dataset.src;
+                img.removeAttribute('data-src');
+            });
             dropdown.classList.toggle('hidden');
         });
 
